@@ -281,6 +281,7 @@ app.post('/api/track/:id', (req, res) => {
     click.timezone = req.body.timezone || 'Unknown';
     click.language = req.body.language || 'Unknown';
     if (req.body.os) click.os = req.body.os;
+    if (req.body.browser) click.browser = req.body.browser;
     writeClicks(clicks);
   }
   res.json({ ok: true });
@@ -325,7 +326,7 @@ app.get('/:alias', async (req, res) => {
       redirected = true;
       window.location.replace(${target});
     }
-    function send(osValue) {
+    function send(osValue, browserValue) {
       try {
         var data = {
           screenSize: window.screen.width + 'x' + window.screen.height,
@@ -333,31 +334,52 @@ app.get('/:alias', async (req, res) => {
           language: navigator.language || 'Unknown'
         };
         if (osValue) data.os = osValue;
+        if (browserValue) data.browser = browserValue;
         navigator.sendBeacon('/api/track/${clickId}', new Blob([JSON.stringify(data)], { type: 'application/json' }));
       } catch (e) {}
       go();
     }
-    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
-      var timer = setTimeout(function () { send(); }, 150);
-      navigator.userAgentData.getHighEntropyValues(['platform', 'platformVersion'])
-        .then(function (ua) {
-          clearTimeout(timer);
-          var osName = '';
-          if (ua.platform === 'Windows' && ua.platformVersion) {
-            var major = parseInt(ua.platformVersion.split('.')[0], 10);
-            osName = major >= 13 ? 'Windows 11' : major > 0 ? 'Windows 10' : 'Windows';
-          } else if (ua.platform && ua.platformVersion) {
-            osName = ua.platform + ' ' + ua.platformVersion.split('.')[0];
-          }
-          send(osName);
-        })
-        .catch(function () {
-          clearTimeout(timer);
-          send();
-        });
-    } else {
-      send();
-    }
+    var osPromise = (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues)
+      ? navigator.userAgentData.getHighEntropyValues(['platform', 'platformVersion'])
+          .then(function (ua) {
+            if (ua.platform === 'Windows' && ua.platformVersion) {
+              var major = parseInt(ua.platformVersion.split('.')[0], 10);
+              return major >= 13 ? 'Windows 11' : major > 0 ? 'Windows 10' : 'Windows';
+            }
+            if (ua.platform && ua.platformVersion) {
+              return ua.platform + ' ' + ua.platformVersion.split('.')[0];
+            }
+            return '';
+          })
+          .catch(function () { return ''; })
+      : Promise.resolve('');
+    var bravePromise = (navigator.brave && navigator.brave.isBrave)
+      ? navigator.brave.isBrave().catch(function () { return false; })
+      : Promise.resolve(false);
+    var timer = setTimeout(function () { send(); }, 150);
+    Promise.all([osPromise, bravePromise])
+      .then(function (results) {
+        clearTimeout(timer);
+        var osName = results[0];
+        var isBrave = results[1];
+        var browserName = '';
+        if (isBrave) {
+          var ch = navigator.userAgent.match(/Chrome\/([0-9]+\.[0-9]+)/i);
+          browserName = ch ? 'Brave (' + ch[1] + ')' : 'Brave';
+        } else if (navigator.userAgentData && navigator.userAgentData.brands) {
+          var match = navigator.userAgentData.brands.find(function (b) {
+            return /Edge|Opera|Brave|Vivaldi|Arc/i.test(b.brand);
+          }) || navigator.userAgentData.brands.find(function (b) {
+            return /Google Chrome/i.test(b.brand);
+          });
+          if (match) browserName = match.brand + ' ' + match.version;
+        }
+        send(osName, browserName);
+      })
+      .catch(function () {
+        clearTimeout(timer);
+        send();
+      });
   })();
 </script>
 <noscript><meta http-equiv="refresh" content="0;url=${entry.original}"></noscript>
