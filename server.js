@@ -364,7 +364,7 @@ app.get('/:alias', async (req, res) => {
         var isBrave = results[1];
         var browserName = '';
         if (isBrave) {
-          var ch = navigator.userAgent.match(/Chrome\/([0-9]+\.[0-9]+)/i);
+          var ch = navigator.userAgent.match(/Chrome\\/([0-9]+\\.[0-9]+)/i);
           browserName = ch ? 'Brave (' + ch[1] + ')' : 'Brave';
         } else if (navigator.userAgentData && navigator.userAgentData.brands) {
           var match = navigator.userAgentData.brands.find(function (b) {
