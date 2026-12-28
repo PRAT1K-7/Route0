@@ -7,6 +7,7 @@ app.set('trust proxy', true);
 const PORT = process.env.PORT || 3000;
 const DATA_FILE = path.join(__dirname, 'links.json');
 const CLICKS_FILE = path.join(__dirname, 'clicks.json');
+const ONE_HOUR_MS = 60 * 60 * 1000;
 
 app.use(express.json());
 app.use(express.static(__dirname));
@@ -14,7 +15,17 @@ app.use(express.static(__dirname));
 function readLinks() {
   try {
     if (!fs.existsSync(DATA_FILE)) return {};
-    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    const links = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    const cutoff = Date.now() - ONE_HOUR_MS;
+    let changed = false;
+    for (const alias of Object.keys(links)) {
+      if (!links[alias].createdAt || links[alias].createdAt < cutoff) {
+        delete links[alias];
+        changed = true;
+      }
+    }
+    if (changed) writeLinks(links);
+    return links;
   } catch {
     return {};
   }
@@ -27,7 +38,11 @@ function writeLinks(links) {
 function readClicks() {
   try {
     if (!fs.existsSync(CLICKS_FILE)) return [];
-    return JSON.parse(fs.readFileSync(CLICKS_FILE, 'utf8'));
+    const clicks = JSON.parse(fs.readFileSync(CLICKS_FILE, 'utf8'));
+    const cutoff = Date.now() - ONE_HOUR_MS;
+    const filtered = clicks.filter((c) => c.timestamp && c.timestamp >= cutoff);
+    if (filtered.length !== clicks.length) writeClicks(filtered);
+    return filtered;
   } catch {
     return [];
   }
@@ -112,6 +127,9 @@ app.post('/api/links', (req, res) => {
     createdAt: Date.now()
   };
   writeLinks(links);
+
+  const clicks = readClicks().filter((c) => c.alias !== cleanAlias);
+  writeClicks(clicks);
 
   const baseUrl = (process.env.PUBLIC_BASE_URL || 'https://weather.3cm.us').replace(/\/+$/, '');
   res.json({
